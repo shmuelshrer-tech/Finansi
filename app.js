@@ -98,7 +98,8 @@ function openForm(t, id, preset = {}) {
 }
 
 // ---------- רכיבי תצוגה ----------
-const stat = (label, val, cls = '') => `<div class="stat ${cls}"><span>${label}</span><b>${val}</b></div>`;
+const stat = (label, val, cls = '', icon) => `<div class="stat ${cls}">${icon ? `<i>${svg(ICON[icon])}</i>` : ''}<span>${label}</span><b>${val}</b></div>`;
+const circle = (t, label, icon, preset) => `<button class="circle" data-act="add" data-t="${t}" ${preset ? `data-preset="${esc(JSON.stringify(preset))}"` : ''}><i>${svg(ICON[icon])}</i>${label}</button>`;
 const card = (title, body, action = '') => `<section class="card"><header><h3>${title}</h3>${action}</header>${body}</section>`;
 const addBtn = (t, label = '+ הוספה', preset) => `<button class="mini" data-act="add" data-t="${t}" ${preset ? `data-preset="${esc(JSON.stringify(preset))}"` : ''}>${label}</button>`;
 const empty = '<p class="empty">אין עדיין נתונים</p>';
@@ -124,9 +125,9 @@ function catChart(l) {
 }
 
 const HOME = {
-  balance: () => { const s = C.summary(db); return `<section class="hero"><span>יתרה זמינה</span><b>${money(s.balance)}</b><small>הכנסות שהתקבלו פחות הוצאות, חיסכון והחזרי חוב</small></section>`; },
-  stats: () => { const s = C.summary(db); return `<div class="grid">${stat('הכנסות החודש', money(s.month.inc), 'pos')}${stat('הוצאות החודש', money(s.month.exp), 'neg')}${stat('חיסכון', money(s.savings))}${stat('יתרת חובות', money(s.owed))}${stat('תשלומים ב-30 יום', money(s.upcomingTotal))}${stat('שכר שטרם שולם', money(s.unpaid))}</div>`; },
-  quick: () => `<div class="quick">${addBtn('expenses', '➖ הוצאה')}${addBtn('incomes', '➕ הכנסה')}${addBtn('shifts', '🕒 משמרת')}${(Array.isArray(db.profile.ui.quick) ? db.profile.ui.quick.filter(Boolean) : []).map(q => FORMS[q.table] ? addBtn(q.table, esc(q.label), q.preset || {}) : '').join('')}</div>`,
+  balance: () => { const s = C.summary(db), h = new Date().getHours(), hi = h < 5 ? 'לילה טוב' : h < 12 ? 'בוקר טוב' : h < 18 ? 'צהריים טובים' : 'ערב טוב'; return `<section class="hero"><p>${hi}${db.profile.name ? ', ' + esc(db.profile.name) : ''}</p><span>יתרה זמינה</span><b>${money(s.balance)}</b><div class="flow"><div>${svg(ICON.down)}<span>נכנס החודש<strong>${money(s.month.inc)}</strong></span></div><div>${svg(ICON.up)}<span>יצא החודש<strong>${money(s.month.exp)}</strong></span></div></div></section>`; },
+  quick: () => `<div class="circles">${circle('expenses', 'הוצאה', 'minus')}${circle('incomes', 'הכנסה', 'plus')}${circle('shifts', 'משמרת', 'clock')}${circle('goals', 'יעד חדש', 'savings')}${(Array.isArray(db.profile.ui.quick) ? db.profile.ui.quick.filter(Boolean) : []).map(q => FORMS[q.table] ? circle(q.table, esc(q.label), 'plus', q.preset || {}) : '').join('')}</div>`,
+  stats: () => { const s = C.summary(db); return `<div class="grid tiles">${stat('חיסכון', money(s.savings), 't1', 'savings')}${stat('יתרת חובות', money(s.owed), 't2', 'debt')}${stat('תשלומים ב-30 יום', money(s.upcomingTotal), 't3', 'cal')}${stat('שכר שטרם שולם', money(s.unpaid), 't4', 'clock')}</div>`; },
   chart: () => card('הכנסות מול הוצאות', barChart(C.lastMonths(db, 6), [['inc', 'הכנסות', 'pos'], ['exp', 'הוצאות', 'neg']])),
   categories: () => { const m = C.today().slice(0, 7); return card('הוצאות החודש לפי קטגוריה', catChart(C.inRange(db.expenses, m + '-01', m + '-31'))); },
   upcoming: () => card('תשלומים קרובים', ul(C.summary(db).upcoming.map(recRow)), '<a href="#expenses">הכל</a>'),
@@ -147,7 +148,7 @@ function widget(w, i) {
 }
 
 const VIEWS = {
-  home: () => { const ui = db.profile.ui, order = (Array.isArray(ui.home) ? ui.home : Object.keys(HOME)).filter(k => HOME[k]); return order.map(k => HOME[k]()).join(''); },
+  home: () => { const ui = db.profile.ui, order = (Array.isArray(ui.home) ? ui.home : ['balance', 'quick', 'stats', 'chart', 'categories', 'upcoming', 'recent']).filter(k => HOME[k]); return order.map(k => HOME[k]()).join(''); },
   income: () => {
     const sh = filtered(db.shifts), t = C.today();
     const per = (from, to) => { const l = C.inRange(db.shifts, from, to); return `${money(C.sum(l, C.shiftPay))}<small>${C.sum(l, C.shiftHours).toFixed(1)} שעות</small>`; };
@@ -189,7 +190,10 @@ const VIEWS = {
 };
 
 // ---------- עיצוב ----------
-const COLORS = { bg: ['רקע', '#0b1020'], card: ['כרטיסים', '#151c33'], text: ['טקסט', '#f4f1e8'], primary: ['צבע ראשי', '#d4af5f'], onPrimary: ['טקסט על כפתורים', '#131313'], pos: ['חיובי', '#4cc38a'], neg: ['שלילי', '#ef7b72'] };
+const COLORS = { bg: ['רקע', '#f4f3fb'], card: ['כרטיסים', '#ffffff'], text: ['טקסט', '#191536'], primary: ['צבע ראשי', '#5b3fe0'], onPrimary: ['טקסט על כפתורים', '#ffffff'], pos: ['חיובי', '#0f9d6e'], neg: ['שלילי', '#e0446a'] };
+// אייקוני קו; אייקון שהמשתמש או העוזר בחרו גובר עליהם
+const svg = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
+const ICON = { home: 'M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10', income: 'M3 8h18v12H3zM8 8V5h8v3M3 13h18', assistant: 'M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2z', expenses: 'M3 6h18v13H3zM3 10h18M7 15h4', savings: 'M12 3a9 9 0 109 9h-9zM16 3.5A9 9 0 0120.500 8H16z', more: 'M4 7h16M4 12h16M4 17h16', plus: 'M12 5v14M5 12h14', minus: 'M5 12h14', clock: 'M12 3a9 9 0 100 18 9 9 0 000-18zM12 7v5l3 2', up: 'M12 19V5M6 11l6-6 6 6', down: 'M12 5v14M6 13l6 6 6-6', debt: 'M4 7h16v10H4zM12 10v4M8 12h.01M16 12h.01', cal: 'M4 6h16v14H4zM4 10h16M8 3v5M16 3v5' };
 const FONTS = { Heebo: 'Heebo', Assistant: 'Assistant', Rubik: 'Rubik', 'Varela Round': '"Varela Round"', 'Frank Ruhl Libre': '"Frank Ruhl Libre"' };
 const NAV = { home: ['🏠', 'בית'], income: ['💼', 'הכנסות'], assistant: ['✨', 'עוזר'], expenses: ['💳', 'הוצאות'], savings: ['🎯', 'חיסכון'], more: ['☰', 'עוד'] };
 function applyTheme() {
@@ -210,7 +214,7 @@ function render() {
   applyTheme();
   const [v, id] = route(), icons = db.profile.ui.icons || {};
   $('#app').innerHTML = `<header class="top"><a href="#home" class="logo">MY <span>FINANCE</span></a><button class="mini" data-act="logout">התנתקות</button></header><main>${VIEWS[v](id)}</main>
-  <nav>${Object.entries(NAV).map(([k, [i, l]]) => `<a href="#${k}" class="${k === v ? 'on' : ''}"><i>${esc(icons[k] || i)}</i>${l}</a>`).join('')}</nav>`;
+  <nav>${Object.entries(NAV).map(([k, [i, l]]) => `<a href="#${k}" class="${k === v ? 'on' : ''} ${k}"><i>${icons[k] ? esc(icons[k]) : svg(ICON[k])}</i>${l}</a>`).join('')}</nav>`;
   if (v === 'assistant') AI.mounted();
 }
 
