@@ -123,7 +123,7 @@ return {
   view() {
     if (!consented()) return `<h2>העוזר האישי</h2>${card('לפני שמתחילים', '<p>כדי לענות, העוזר שולח את הבקשה ותקציר של הנתונים הפיננסיים שלך ל-Google Gemini. במסלול החינמי Google רשאית להשתמש בתוכן לשיפור מוצריה, וייתכן שאנשים יסקרו אותו. אין להקליד סיסמאות, מספרי אשראי או פרטי בנק.</p><button class="btn" data-act="consent">הבנתי ואני מסכים/ה</button>')}`;
     const ideas = ['כמה הוצאתי החודש?', 'הוסף משמרת של 8 שעות', 'שנה את הצבעים לכחול כהה וזהב', 'צור לי מסך לניהול תקציב'];
-    return `<h2>העוזר האישי</h2><div class="chat">${chat.length ? '' : `<div class="quick">${ideas.map(i => `<button class="mini" data-idea="${i}">${i}</button>`).join('')}</div>`}${chat.map(m => `<div class="msg ${m.role}">${esc(m.text)}</div>`).join('')}${busy ? '<div class="msg assistant">חושב…</div>' : ''}
+    return `<h2>העוזר האישי</h2><div class="chat">${chat.length ? '' : `<div class="quick">${ideas.map(i => `<button class="mini" data-idea="${i}">${i}</button>`).join('')}</div>`}${chat.map(m => `<div class="msg ${m.role}">${esc(m.text)}</div>`).join('')}${busy ? '<div class="msg assistant typing" aria-label="חושב"><i></i><i></i><i></i></div>' : ''}
     ${pending ? `<section class="card preview"><h3>תצוגה מקדימה: ${esc(pending.summary)}</h3><ul class="ops">${pending.actions.map(describe).join('')}</ul><div class="quick"><button class="btn" data-act="approve">אישור וביצוע</button><button class="btn ghost" data-act="reject">ביטול</button></div></section>` : ''}</div>
     <form id="ask"><input name="q" placeholder="מה תרצו לעשות?" autocomplete="off" required maxlength="1000"><button class="btn" ${busy ? 'disabled' : ''}>שליחה</button></form>`;
   },

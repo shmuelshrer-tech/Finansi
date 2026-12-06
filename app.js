@@ -2,9 +2,10 @@ const $ = (s, el = document) => el.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const C = window.Core;
 const TABLES = ['categories', 'workplaces', 'shifts', 'incomes', 'recurring', 'expenses', 'goals', 'goal_entries', 'debts', 'debt_entries', 'screens', 'changes'];
-let sb, user, db, recovering = false, filter = { from: '', to: '', q: '' };
+let sb, user, db, recovering = false, filter = { from: '', to: '', q: '' }, lastKey = '', lastNums = [];
+const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-const money = n => `<bdi>${esc(db.profile.currency)}${Number(n).toLocaleString('he-IL', { maximumFractionDigits: 2 })}</bdi>`;
+const money = n => `<bdi data-n="${Number(n)}">${esc(db.profile.currency)}${Number(n).toLocaleString('he-IL', { maximumFractionDigits: 2 })}</bdi>`;
 const dmy = d => d ? d.split('-').reverse().join('/') : '';
 const FREQ = { once: 'חד פעמי', weekly: 'שבועי', monthly: 'חודשי', bimonthly: 'דו חודשי', yearly: 'שנתי' };
 const METHODS = ['מזומן', 'אשראי', 'העברה בנקאית', 'ביט / פייבוקס', "צ'ק", 'אחר'];
@@ -60,7 +61,7 @@ async function remove(t, id) {
 
 // ---------- UI בסיסי ----------
 function toast(msg, bad) { const t = $('#toast'); t.textContent = msg; t.className = 'show' + (bad ? ' bad' : ''); clearTimeout(t._h); t._h = setTimeout(() => t.className = '', 3500); }
-const HE_ERR = [[/Invalid login/i, 'אימייל או סיסמה שגויים'], [/Email not confirmed/i, 'יש לאמת את האימייל לפני ההתחברות'], [/already registered/i, 'כתובת זו כבר רשומה'], [/rate limit/i, 'נשלחו יותר מדי בקשות. נסו שוב מאוחר יותר'], [/at least 6|weak/i, 'הסיסמה חלשה או קצרה מדי'], [/fetch|network/i, 'בעיית תקשורת. בדקו את החיבור']];
+const HE_ERR = [[/Invalid login/i, 'אימייל או סיסמה שגויים'], [/Email not confirmed/i, 'יש לאמת את האימייל לפני ההתחברות'], [/already registered/i, 'כתובת זו כבר רשומה'], [/rate_limit/i, 'הגעת למגבלת ההודעות היומית. נסו שוב מחר'], [/rate limit/i, 'נשלחו יותר מדי בקשות. נסו שוב מאוחר יותר'], [/at least 6|weak/i, 'הסיסמה חלשה או קצרה מדי'], [/fetch|network/i, 'בעיית תקשורת. בדקו את החיבור']];
 const heErr = e => (HE_ERR.find(([r]) => r.test(e.message)) || [0, 'שגיאה: ' + e.message])[1];
 const guard = fn => async (...a) => { try { await fn(...a); } catch (e) { console.error(e); toast(heErr(e), true); } };
 function sheet(html) { const m = $('#modal'); m.innerHTML = `<div class="sheet"><button class="x" data-act="close" aria-label="סגירה">✕</button>${html}</div>`; m.hidden = false; }
@@ -91,7 +92,11 @@ function openForm(t, id, preset = {}) {
       if (t === 'shifts') data.paid_date = data.paid ? data.paid_date || C.today() : null;
       if (t === 'recurring') data.anchor_day = Number(data.next_date.slice(8));
       if (t === 'goal_entries' && data.amount < 0 && C.goalSaved(db, preset.goal_id || row.goal_id) - (row ? Number(row.amount) : 0) + data.amount < 0) throw new Error('אי אפשר למשוך יותר ממה שנחסך');
+      const pid = preset.goal_id || preset.debt_id || row?.goal_id || row?.debt_id;
+      const was = t === 'goal_entries' ? C.goalSaved(db, pid) : t === 'debt_entries' ? C.debtLeft(db, db.debts.find(d => d.id === pid)) : 0;
       row ? await update(t, row.id, data) : await insert(t, data);
+      const gd = t === 'goal_entries' && data.amount > 0 && db.goals.find(g => g.id === pid), dd = t === 'debt_entries' && db.debts.find(d => d.id === pid);
+      if ((gd && was < Number(gd.target) && C.goalSaved(db, pid) >= Number(gd.target)) || (dd && was > 0 && C.debtLeft(db, dd) <= 0)) setTimeout(confetti, 300);
       closeSheet(); render(); toast('נשמר ✓');
     } finally { btn.disabled = false; }
   });
@@ -99,21 +104,21 @@ function openForm(t, id, preset = {}) {
 
 // ---------- רכיבי תצוגה ----------
 const stat = (label, val, cls = '', icon) => `<div class="stat ${cls}">${icon ? `<i>${svg(ICON[icon])}</i>` : ''}<span>${label}</span><b>${val}</b></div>`;
-const circle = (t, label, icon, preset) => `<button class="circle" data-act="add" data-t="${t}" ${preset ? `data-preset="${esc(JSON.stringify(preset))}"` : ''}><i>${svg(ICON[icon])}</i>${label}</button>`;
+const act = (t, label, icon, preset) => `<button class="act" data-act="add" data-t="${t}" ${preset ? `data-preset="${esc(JSON.stringify(preset))}"` : ''}><i>${svg(ICON[icon])}</i>${label}</button>`;
 const card = (title, body, action = '') => `<section class="card"><header><h3>${title}</h3>${action}</header>${body}</section>`;
 const addBtn = (t, label = '+ הוספה', preset) => `<button class="mini" data-act="add" data-t="${t}" ${preset ? `data-preset="${esc(JSON.stringify(preset))}"` : ''}>${label}</button>`;
 const empty = '<p class="empty">אין עדיין נתונים</p>';
-const rowHtml = (t, r, title, sub, amount, extra = '') => `<li><div><b>${esc(title)}</b><small>${esc(sub)}</small></div><div class="amt">${amount}<span>${extra}<button class="icon" data-act="edit" data-t="${t}" data-id="${r.id}" aria-label="עריכה">✎</button><button class="icon" data-act="del" data-t="${t}" data-id="${r.id}" aria-label="מחיקה">🗑</button></span></div></li>`;
+const rowHtml = (t, r, title, sub, amount, extra = '', ic = '', tone = '') => `<li>${ic ? av(ic, tone) : ''}<div class="mid"><b>${esc(title)}</b><small>${esc(sub)}</small></div><div class="amt">${amount}<span>${extra}<button class="icon" data-act="edit" data-t="${t}" data-id="${r.id}" aria-label="עריכה">${svg(ICON.edit)}</button><button class="icon" data-act="del" data-t="${t}" data-id="${r.id}" aria-label="מחיקה">${svg(ICON.trash)}</button></span></div></li>`;
 const ul = items => items.length ? `<ul class="rows">${items.join('')}</ul>` : empty;
 const progress = (part, whole) => { const p = whole > 0 ? Math.max(0, Math.round(part / whole * 100)) : 0; return `<div class="bar"><i style="width:${Math.min(100, p)}%"></i></div><small>${p}%</small>`; };
 const byDate = a => [...a].sort((x, y) => y.date.localeCompare(x.date) || String(y.created_at).localeCompare(String(x.created_at)));
 const match = r => !filter.q || JSON.stringify(Object.values(r)).includes(filter.q);
 const filtered = a => byDate(C.inRange(a, filter.from, filter.to).filter(match));
 const filterBar = search => `<div class="filters"><label>מתאריך<input type="date" data-f="from" value="${filter.from}"></label><label>עד תאריך<input type="date" data-f="to" value="${filter.to}"></label>${search ? `<input type="search" data-f="q" placeholder="חיפוש (Enter)" value="${esc(filter.q)}">` : ''}</div>`;
-const incRow = r => rowHtml('incomes', r, r.source || r.category, [dmy(r.date), r.category, r.method, r.notes].filter(Boolean).join(' · '), `<em class="pos">${money(r.amount)}</em>`);
-const expRow = r => rowHtml('expenses', r, r.category, [dmy(r.date), r.method, r.notes].filter(Boolean).join(' · '), `<em class="neg">${money(r.amount)}</em>`);
+const incRow = r => rowHtml('incomes', r, r.source || r.category, [dmy(r.date), r.category, r.method, r.notes].filter(Boolean).join(' · '), `<em class="pos" dir="ltr">+${money(r.amount)}</em>`, '', CATICON[r.category] || 'down', 'pos');
+const expRow = r => rowHtml('expenses', r, r.category, [dmy(r.date), r.method, r.notes].filter(Boolean).join(' · '), `<em class="neg" dir="ltr">−${money(r.amount)}</em>`, '', CATICON[r.category] || 'dots', 'neg');
 const wpName = id => db.workplaces.find(w => w.id === id)?.name || 'משמרת';
-const shiftRow = s => rowHtml('shifts', s, wpName(s.workplace_id), `${dmy(s.date)} · ${s.start_time.slice(0, 5)}-${s.end_time.slice(0, 5)} · ${C.shiftHours(s).toFixed(2)} שעות ${s.notes}`, `<em>${money(C.shiftPay(s))}</em>`, `<button class="tag ${s.paid ? 'paid' : ''}" data-act="togglePaid" data-id="${s.id}">${s.paid ? 'שולם' : 'טרם שולם'}</button>`);
+const shiftRow = s => rowHtml('shifts', s, wpName(s.workplace_id), `${dmy(s.date)} · ${s.start_time.slice(0, 5)}-${s.end_time.slice(0, 5)} · ${C.shiftHours(s).toFixed(2)} שעות ${s.notes}`, `<em dir="ltr">${money(C.shiftPay(s))}</em>`, `<button class="tag ${s.paid ? 'paid' : ''}" data-act="togglePaid" data-id="${s.id}">${s.paid ? 'שולם' : 'טרם שולם'}</button>`, 'clock');
 
 function barChart(months, series) {
   const max = Math.max(1, ...months.flatMap(m => series.map(s => Math.abs(m[s[0]]))));
@@ -125,15 +130,15 @@ function catChart(l) {
 }
 
 const HOME = {
-  balance: () => { const s = C.summary(db), h = new Date().getHours(), hi = h < 5 ? 'לילה טוב' : h < 12 ? 'בוקר טוב' : h < 18 ? 'צהריים טובים' : 'ערב טוב'; return `<section class="hero"><p>${hi}${db.profile.name ? ', ' + esc(db.profile.name) : ''}</p><span>יתרה זמינה</span><b>${money(s.balance)}</b><div class="flow"><div>${svg(ICON.down)}<span>נכנס החודש<strong>${money(s.month.inc)}</strong></span></div><div>${svg(ICON.up)}<span>יצא החודש<strong>${money(s.month.exp)}</strong></span></div></div></section>`; },
-  quick: () => `<div class="circles">${circle('expenses', 'הוצאה', 'minus')}${circle('incomes', 'הכנסה', 'plus')}${circle('shifts', 'משמרת', 'clock')}${circle('goals', 'יעד חדש', 'savings')}${(Array.isArray(db.profile.ui.quick) ? db.profile.ui.quick.filter(Boolean) : []).map(q => FORMS[q.table] ? circle(q.table, esc(q.label), 'plus', q.preset || {}) : '').join('')}</div>`,
-  stats: () => { const s = C.summary(db); return `<div class="grid tiles">${stat('חיסכון', money(s.savings), 't1', 'savings')}${stat('יתרת חובות', money(s.owed), 't2', 'debt')}${stat('תשלומים ב-30 יום', money(s.upcomingTotal), 't3', 'cal')}${stat('שכר שטרם שולם', money(s.unpaid), 't4', 'clock')}</div>`; },
+  balance: () => { const s = C.summary(db); return `<section class="hero"><span class="lbl">יתרה זמינה</span><b>${money(s.balance)}</b><div class="flow"><div><i class="up">${svg(ICON.down)}</i><span>הכנסות החודש<strong>${money(s.month.inc)}</strong></span></div><div><i class="dn">${svg(ICON.up)}</i><span>הוצאות החודש<strong>${money(s.month.exp)}</strong></span></div></div></section>`; },
+  quick: () => `<div class="actions">${act('expenses', 'הוצאה', 'minus')}${act('incomes', 'הכנסה', 'plus')}${act('shifts', 'משמרת', 'clock')}${act('goals', 'יעד חיסכון', 'savings')}${(Array.isArray(db.profile.ui.quick) ? db.profile.ui.quick.filter(Boolean) : []).map(q => FORMS[q.table] ? act(q.table, esc(q.label), 'plus', q.preset || {}) : '').join('')}</div>`,
+  stats: () => { const s = C.summary(db); return `<div class="grid tiles">${stat('חיסכון', money(s.savings), '', 'savings')}${stat('יתרת חובות', money(s.owed), '', 'debt')}${stat('תשלומים ב-30 יום', money(s.upcomingTotal), '', 'cal')}${stat('שכר שטרם שולם', money(s.unpaid), '', 'clock')}</div>`; },
   chart: () => card('הכנסות מול הוצאות', barChart(C.lastMonths(db, 6), [['inc', 'הכנסות', 'pos'], ['exp', 'הוצאות', 'neg']])),
   categories: () => { const m = C.today().slice(0, 7); return card('הוצאות החודש לפי קטגוריה', catChart(C.inRange(db.expenses, m + '-01', m + '-31'))); },
   upcoming: () => card('תשלומים קרובים', ul(C.summary(db).upcoming.map(recRow)), '<a href="#expenses">הכל</a>'),
-  recent: () => card('תנועות אחרונות', ul(byDate([...db.incomes.map(x => ({ ...x, _r: incRow })), ...db.expenses.map(x => ({ ...x, _r: expRow })), ...db.shifts.map(x => ({ ...x, _r: shiftRow }))]).slice(0, 8).map(x => x._r(x)))),
+  recent: () => card('תנועות אחרונות', grouped(byDate([...db.incomes.map(x => ({ ...x, _r: incRow })), ...db.expenses.map(x => ({ ...x, _r: expRow })), ...db.shifts.map(x => ({ ...x, _r: shiftRow }))]).slice(0, 8), x => x._r(x))),
 };
-const recRow = r => rowHtml('recurring', r, r.name, `${FREQ[r.frequency]} · ${r.active ? 'לתשלום ' + dmy(r.next_date) : 'לא פעיל'}${r.active && r.next_date < C.today() ? ' · באיחור' : ''}`, `<em>${money(r.amount)}</em>`, r.active ? `<button class="tag" data-act="pay" data-id="${r.id}">סמן כשולם</button>` : '');
+const recRow = r => rowHtml('recurring', r, r.name, `${FREQ[r.frequency]} · ${r.active ? 'לתשלום ' + dmy(r.next_date) : 'לא פעיל'}${r.active && r.next_date < C.today() ? ' · באיחור' : ''}`, `<em dir="ltr">${money(r.amount)}</em>`, r.active ? `<button class="tag" data-act="pay" data-id="${r.id}">סמן כשולם</button>` : '', CATICON[r.category] || 'cal');
 
 function widget(w, i) {
   const s = C.summary(db), m = C.today().slice(0, 7), monthExp = C.inRange(db.expenses, m + '-01', m + '-31');
@@ -154,12 +159,12 @@ const VIEWS = {
     const per = (from, to) => { const l = C.inRange(db.shifts, from, to); return `${money(C.sum(l, C.shiftPay))}<small>${C.sum(l, C.shiftHours).toFixed(1)} שעות</small>`; };
     const days = {}; sh.forEach(s => (days[s.date] ||= []).push(s));
     return `<h2>הכנסות ועבודה</h2><div class="grid three">${stat('היום', per(t, t))}${stat('השבוע', per(C.weekStart(t), C.addDays(C.weekStart(t), 6)))}${stat('החודש', per(t.slice(0, 7) + '-01', t.slice(0, 7) + '-31'))}</div>${filterBar(true)}
-    ${card('משמרות', ul(sh.map(shiftRow)), addBtn('shifts'))}
+    ${card('משמרות', grouped(sh, shiftRow), addBtn('shifts'))}
     ${card('סיכום יומי', Object.keys(days).length ? `<table>${Object.entries(days).slice(0, 31).map(([d, l]) => `<tr><td>${dmy(d)}</td><td>${C.sum(l, C.shiftHours).toFixed(2)} ש׳</td><td>${money(C.sum(l, C.shiftPay))}</td></tr>`).join('')}</table>` : empty)}
     ${card('מקומות עבודה', ul(db.workplaces.map(w => rowHtml('workplaces', w, w.name, 'תעריף שעתי', money(w.hourly_rate)))), addBtn('workplaces'))}
-    ${card('הכנסות נוספות', ul(filtered(db.incomes).map(incRow)), addBtn('incomes'))}`;
+    ${card('הכנסות נוספות', grouped(filtered(db.incomes), incRow), addBtn('incomes'))}`;
   },
-  expenses: () => `<h2>הוצאות</h2>${filterBar(true)}${card(`הוצאות · ${money(C.sum(filtered(db.expenses)))}`, ul(filtered(db.expenses).map(expRow)), addBtn('expenses'))}
+  expenses: () => `<h2>הוצאות</h2>${filterBar(true)}${card(`הוצאות · ${money(C.sum(filtered(db.expenses)))}`, grouped(filtered(db.expenses), expRow), addBtn('expenses'))}
     ${card('קבועות, חשבונות, מנויים והתחייבויות', ul([...db.recurring].sort((a, b) => b.active - a.active || a.next_date.localeCompare(b.next_date)).map(recRow)), addBtn('recurring'))}
     ${card('שולמו', ul(byDate(db.expenses.filter(e => e.recurring_id)).slice(0, 20).map(expRow)))}`,
   savings: () => {
@@ -178,7 +183,7 @@ const VIEWS = {
     ${card('הוצאות לפי קטגוריה', catChart(C.inRange(db.expenses, filter.from, filter.to)))}${card('חיסכון נטו לפי חודש', barChart(m, [['saved', 'חיסכון', 'acc']]))}
     <div class="quick"><button class="mini" data-act="csv">ייצוא ל-Excel</button><button class="mini" data-act="print">שמירה כ-PDF</button></div>`;
   },
-  more: () => `<h2>עוד</h2><div class="menu">${db.screens.map(s => `<a href="#s/${s.id}">${esc(s.icon)} ${esc(s.title)}</a>`).join('')}<a href="#reports">📊 דוחות</a><a href="#history">🕘 היסטוריית שינויים</a><a href="#settings">⚙️ הגדרות</a></div><button class="btn ghost" data-act="logout">התנתקות</button>`,
+  more: () => `<h2>עוד</h2><div class="menu">${db.screens.map(s => `<a href="#s/${s.id}">${esc(s.icon)} ${esc(s.title)}</a>`).join('')}<a href="#support">${svg(ICON.headset)}שירות לקוחות</a>${SUP.isAdmin() ? `<a href="#inbox">${svg(ICON.msg)}הודעות לקוחות</a>` : ''}<a href="#reports">${svg(ICON.chart)}דוחות</a><a href="#history">${svg(ICON.clock)}היסטוריית שינויים</a><a href="#settings">${svg(ICON.sliders)}הגדרות</a></div>`,
   settings: () => `<h2>הגדרות</h2>${card('פרופיל', `<form id="profile">${fieldHtml(f('name', 'שם'), db.profile.name)}${fieldHtml(f('currency', 'מטבע', 'select', { options: ['₪', '$', '€', '£'] }), db.profile.currency)}${fieldHtml(f('hourly_rate', 'תעריף שעתי ברירת מחדל', 'number'), db.profile.hourly_rate)}<button class="btn">שמירה</button></form><small>${esc(user.email)}</small>`)}
     ${card('עיצוב', `<form id="theme">${Object.entries(COLORS).map(([k, [l, d]]) => `<label class="color">${l}<input type="color" name="${k}" value="${esc(db.profile.ui.theme?.[k] || d)}"></label>`).join('')}${fieldHtml(f('font', 'פונט', 'select', { options: Object.keys(FONTS) }), db.profile.ui.theme?.font || 'Heebo')}<button class="btn">שמירת עיצוב</button><button type="button" class="btn ghost" data-act="resetUi">חזרה לעיצוב ברירת המחדל</button></form>`)}
     ${card('קטגוריות', ul(db.categories.map(c => rowHtml('categories', c, c.name, c.kind === 'income' ? 'הכנסה' : 'הוצאה', ''))), addBtn('categories'))}
@@ -190,17 +195,22 @@ const VIEWS = {
 };
 
 // ---------- עיצוב ----------
-const COLORS = { bg: ['רקע', '#f4f3fb'], card: ['כרטיסים', '#ffffff'], text: ['טקסט', '#191536'], primary: ['צבע ראשי', '#5b3fe0'], onPrimary: ['טקסט על כפתורים', '#ffffff'], pos: ['חיובי', '#0f9d6e'], neg: ['שלילי', '#e0446a'] };
+const COLORS = { bg: ['רקע', '#f2f4f8'], card: ['כרטיסים', '#ffffff'], text: ['טקסט', '#0e1a2b'], primary: ['צבע ראשי', '#1553d6'], onPrimary: ['טקסט על כפתורים', '#ffffff'], pos: ['חיובי', '#0e9f6e'], neg: ['שלילי', '#d6455d'] };
 // אייקוני קו; אייקון שהמשתמש או העוזר בחרו גובר עליהם
 const svg = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
 const ICON = { home: 'M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10', income: 'M3 8h18v12H3zM8 8V5h8v3M3 13h18', assistant: 'M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2z', expenses: 'M3 6h18v13H3zM3 10h18M7 15h4', savings: 'M12 3a9 9 0 109 9h-9zM16 3.5A9 9 0 0120.500 8H16z', more: 'M4 7h16M4 12h16M4 17h16', plus: 'M12 5v14M5 12h14', minus: 'M5 12h14', clock: 'M12 3a9 9 0 100 18 9 9 0 000-18zM12 7v5l3 2', up: 'M12 19V5M6 11l6-6 6 6', down: 'M12 5v14M6 13l6 6 6-6', debt: 'M4 7h16v10H4zM12 10v4M8 12h.01M16 12h.01', cal: 'M4 6h16v14H4zM4 10h16M8 3v5M16 3v5' };
+Object.assign(ICON, { cart: 'M3 4h2l2.4 10.2a1 1 0 001 .8h8.4a1 1 0 001-.8L19 8H6M9.5 19.5h.01M17 19.5h.01', bag: 'M6 8h12l1 12H5zM9 8V6a3 3 0 016 0v2', bus: 'M5 4h14v12H5zM5 11h14M8 19v-3M16 19v-3M8 14h.01M16 14h.01', fuel: 'M5 20V5a1 1 0 011-1h7a1 1 0 011 1v15M4 20h11M14 9h2.5a1.5 1.5 0 011.5 1.5V16a1.5 1.5 0 003 0V8l-3-3M7.5 8h4', doc: 'M7 3h8l4 4v14H7zM15 3v4h4M10 12h6M10 16h6', heart: 'M12 20s-7-4.5-7-10a4 4 0 017-2.5A4 4 0 0119 10c0 5.5-7 10-7 10z', star: 'M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z', shirt: 'M8 4L3 7l2.5 4L8 10v10h8V10l2.5 1L21 7l-5-3a4 4 0 01-8 0z', dots: 'M5 12h.01M12 12h.01M19 12h.01', gift: 'M4 11h16v9H4zM3 8h18v3H3zM12 8v12M12 8C9 8 8 6.5 8 5.5S9 3.5 10 4c1 .5 2 2 2 4zM12 8c3 0 4-1.5 4-2.5S15 3.5 14 4c-1 .5-2 2-2 4z', edit: 'M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4', trash: 'M5 7h14M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3', headset: 'M4 14v-2a8 8 0 0116 0v2M4 14h3v5H4zM17 14h3v5h-3zM17 19c0 1.5-2 2-5 2', send: 'M4 12l16-8-6 16-3-7z', chart: 'M5 20V10M12 20V4M19 20v-7', sliders: 'M4 7h10M18 7h2M4 17h2M10 17h10M16 4v6M8 14v6', msg: 'M4 5h16v11H9l-5 4zM8 9h8M8 12h5' });
+const CATICON = { 'מזון': 'cart', 'קניות': 'bag', 'תחבורה': 'bus', 'דלק': 'fuel', 'חשבונות': 'doc', 'בריאות': 'heart', 'בילויים': 'star', 'ביגוד': 'shirt', 'בית': 'home', 'משכורת': 'income', 'מתנה': 'gift', 'עבודה מזדמנת': 'clock', 'מזומן': 'debt', 'העברה': 'up', 'עסק': 'income' };
+const av = (ic, cls = '') => `<span class="av ${cls}">${svg(ICON[ic] || ICON.dots)}</span>`;
+const dayLabel = d => { const t = C.today(); if (d === t) return 'היום'; if (d === C.addDays(t, -1)) return 'אתמול'; const [y, m, dd] = d.split('-').map(Number); return new Date(y, m - 1, dd).toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'long' }); };
+const grouped = (list, fn) => { if (!list.length) return empty; let out = '', cur = ''; list.forEach(r => { if (r.date !== cur) { out += `${cur ? '</ul>' : ''}<h4 class="dayh">${dayLabel(r.date)}</h4><ul class="rows">`; cur = r.date; } out += fn(r); }); return out + '</ul>'; };
 const FONTS = { Heebo: 'Heebo', Assistant: 'Assistant', Rubik: 'Rubik', 'Varela Round': '"Varela Round"', 'Frank Ruhl Libre': '"Frank Ruhl Libre"' };
 const NAV = { home: ['🏠', 'בית'], income: ['💼', 'הכנסות'], assistant: ['✨', 'עוזר'], expenses: ['💳', 'הוצאות'], savings: ['🎯', 'חיסכון'], more: ['☰', 'עוד'] };
 function applyTheme() {
   const ui = db?.profile.ui || {}, th = ui.theme || {}, s = document.documentElement.style;
   for (const [k, [, d]] of Object.entries(COLORS)) s.setProperty('--' + k, /^#[0-9a-f]{6}$/i.test(th[k]) ? th[k] : d);
   s.setProperty('--font', FONTS[th.font] || 'Heebo');
-  s.setProperty('--radius', Math.min(32, Math.max(0, Number(th.radius ?? 18))) + 'px');
+  s.setProperty('--radius', Math.min(32, Math.max(0, Number(th.radius ?? 16))) + 'px');
   document.body.dataset.buttons = ['pill', 'square', 'outline'].includes(th.buttons) ? th.buttons : '';
   document.body.dataset.density = th.density === 'compact' ? 'compact' : '';
   document.body.dataset.pattern = ['glow', 'plain', 'grid'].includes(th.background) ? th.background : 'glow';
@@ -208,19 +218,65 @@ function applyTheme() {
 }
 
 // ---------- ניתוב ----------
-function route() { const [v, id] = (location.hash.slice(1) || 'home').split('/'); return v === 's' ? ['screen', id] : [VIEWS[v] ? v : 'home']; }
+function route() { const [v, id] = (location.hash.slice(1) || 'home').split('/'); return v === 's' ? ['screen', id] : [VIEWS[v] ? v : 'home', id]; }
+function headerHtml() {
+  const h = new Date().getHours(), hi = h < 5 ? 'לילה טוב' : h < 12 ? 'בוקר טוב' : h < 18 ? 'צהריים טובים' : 'ערב טוב', nm = db.profile.name || user.email.split('@')[0], un = SUP.unread();
+  return `<header class="top"><a href="#settings" class="avatar" aria-label="הגדרות">${esc([...nm][0]?.toUpperCase() || '•')}</a><div class="hi"><small>${hi}</small><b>${esc(nm)}</b></div><a href="#${SUP.isAdmin() ? 'inbox' : 'support'}" class="hbtn" aria-label="שירות לקוחות">${svg(ICON.headset)}${un ? `<i class="badge">${un}</i>` : ''}</a></header>`;
+}
 function render() {
   if (!user || !db || recovering) return;
   applyTheme();
   const [v, id] = route(), icons = db.profile.ui.icons || {};
-  $('#app').innerHTML = `<header class="top"><a href="#home" class="logo">MY <span>FINANCE</span></a><button class="mini" data-act="logout">התנתקות</button></header><main>${VIEWS[v](id)}</main>
+  $('#app').innerHTML = `${headerHtml()}<main>${VIEWS[v](id)}</main>
   <nav>${Object.entries(NAV).map(([k, [i, l]]) => `<a href="#${k}" class="${k === v ? 'on' : ''} ${k}"><i>${icons[k] ? esc(icons[k]) : svg(ICON[k])}</i>${l}</a>`).join('')}</nav>`;
+  const key = v + (id || ''), changed = key !== lastKey; lastKey = key;
+  $('#app').classList.toggle('enter', changed && !calm());
+  if (changed) {
+    [...$('main').children].forEach((el, i) => el.style.setProperty('--i', Math.min(i, 8)));
+    document.querySelectorAll('main .circle, main .tiles .stat, main .grid > .stat, main .menu a').forEach((el, i) => el.style.setProperty('--j', Math.min(i, 14)));
+  }
+  animateNumbers(changed);
   if (v === 'assistant') AI.mounted();
+  if (v === 'support') SUP.mount(); else if (v === 'inbox') SUP.mountInbox(id);
+}
+
+// מספרים שסופרים עד הערך הסופי: מאפס בכניסה למסך, ומהערך הקודם בעדכון
+function animateNumbers(fromZero) {
+  const els = [...document.querySelectorAll('.hero [data-n], .stat [data-n]')], nums = els.map(e => Number(e.dataset.n));
+  const base = fromZero ? nums.map(() => 0) : lastNums.length === nums.length ? lastNums : nums;
+  lastNums = nums;
+  if (calm()) return;
+  const cur = db.profile.currency, t0 = performance.now(), run = [];
+  els.forEach((el, i) => { if (base[i] !== nums[i]) run.push([el, base[i], nums[i], el.textContent]); });
+  if (!run.length) return;
+  run.forEach(([el, a]) => el.textContent = cur + Math.round(a).toLocaleString('he-IL'));
+  const tick = now => {
+    const p = Math.min(1, (now - t0) / 1100), e = 1 - Math.pow(1 - p, 4);
+    run.forEach(([el, a, b, end]) => el.textContent = p >= 1 ? end : cur + Math.round(a + (b - a) * e).toLocaleString('he-IL'));
+    if (p < 1) requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+
+// חגיגה כשיעד חיסכון הושג או חוב נפרע במלואו
+function confetti() {
+  if (calm()) return;
+  const c = document.createElement('canvas'), dpr = Math.min(2, devicePixelRatio || 1), W = innerWidth, H = innerHeight;
+  c.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:30'; c.width = W * dpr; c.height = H * dpr;
+  document.body.appendChild(c); const x = c.getContext('2d'); x.scale(dpr, dpr);
+  const cols = ['#e8408c', '#5b3fe0', '#fbbf24', '#34d399', '#60a5fa', '#f97316'];
+  const P = Array.from({ length: 120 }, () => ({ x: W / 2, y: H * .62, vx: (Math.random() - .5) * 15, vy: -Math.random() * 17 - 6, s: 6 + Math.random() * 6, r: Math.random() * 6, vr: (Math.random() - .5) * .4, c: cols[Math.random() * cols.length | 0] }));
+  let t = 0;
+  (function f() {
+    x.clearRect(0, 0, W, H);
+    P.forEach(p => { p.vy += .45; p.x += p.vx; p.y += p.vy; p.vx *= .99; p.r += p.vr; x.save(); x.translate(p.x, p.y); x.rotate(p.r); x.fillStyle = p.c; x.globalAlpha = Math.max(0, 1 - t / 120); x.fillRect(-p.s / 2, -p.s / 3, p.s, p.s * .6); x.restore(); });
+    ++t < 125 ? requestAnimationFrame(f) : c.remove();
+  })();
 }
 
 // ---------- התחברות ----------
 function authView(mode = 'login', note = '') {
-  applyTheme();
+  applyTheme(); lastKey = '';
   const title = { login: 'התחברות', signup: 'הרשמה', forgot: 'איפוס סיסמה', recover: 'בחירת סיסמה חדשה' }[mode];
   $('#app').innerHTML = `<div class="auth"><h1 class="logo">MY <span>FINANCE</span></h1><section class="card"><h2>${title}</h2>${note ? `<p class="notice">${note}</p>` : ''}<form id="auth">
   ${mode === 'signup' ? '<label>שם<input name="name" autocomplete="name" required></label>' : ''}
@@ -241,7 +297,7 @@ function authView(mode = 'login', note = '') {
 }
 async function enter() {
   $('#app').innerHTML = '<p class="loading">טוען…</p>';
-  try { await load(); render(); }
+  try { await load(); await SUP.init(); render(); }
   catch (e) { console.error(e); $('#app').innerHTML = `<div class="auth"><p class="notice">${esc(heErr(e))}</p><button class="btn" data-act="reload">ניסיון חוזר</button><button class="btn ghost" data-act="logout">התנתקות</button></div>`; }
 }
 
@@ -309,9 +365,9 @@ function start() {
   const linkError = new URLSearchParams(location.hash.slice(1)).get('error_description');
   sb.auth.onAuthStateChange((event, session) => setTimeout(() => { // מחוץ ל-callback כדי למנוע נעילה
     if (event === 'PASSWORD_RECOVERY') { recovering = true; user = session.user; return authView('recover'); }
-    if (!session) { user = db = null; recovering = false; AI.reset(); closeSheet(); return authView('login', linkError ? 'הקישור אינו תקף או שפג תוקפו. בקשו קישור חדש.' : ''); }
+    if (!session) { user = db = null; recovering = false; AI.reset(); SUP.reset(); closeSheet(); return authView('login', linkError ? 'הקישור אינו תקף או שפג תוקפו. בקשו קישור חדש.' : ''); }
     if (recovering || user?.id === session.user.id && db) return;
-    if (user?.id !== session.user.id) AI.reset();
+    if (user?.id !== session.user.id) { AI.reset(); SUP.reset(); }
     user = session.user; db = null; enter();
   }, 0));
 }
