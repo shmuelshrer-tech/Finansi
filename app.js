@@ -195,13 +195,14 @@ const VIEWS = {
 };
 
 // ---------- עיצוב ----------
-const COLORS = { bg: ['רקע', '#f2f4f8'], card: ['כרטיסים', '#ffffff'], text: ['טקסט', '#0e1a2b'], primary: ['צבע ראשי', '#1553d6'], onPrimary: ['טקסט על כפתורים', '#ffffff'], pos: ['חיובי', '#0e9f6e'], neg: ['שלילי', '#d6455d'] };
+const COLORS = { bg: ['רקע', '#f4f1ff'], card: ['כרטיסים', '#ffffff'], text: ['טקסט', '#1b1340'], primary: ['צבע ראשי', '#6c3bff'], onPrimary: ['טקסט על כפתורים', '#ffffff'], pos: ['חיובי', '#12b886'], neg: ['שלילי', '#ff4d8d'] };
 // אייקוני קו; אייקון שהמשתמש או העוזר בחרו גובר עליהם
 const svg = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
 const ICON = { home: 'M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10', income: 'M3 8h18v12H3zM8 8V5h8v3M3 13h18', assistant: 'M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2z', expenses: 'M3 6h18v13H3zM3 10h18M7 15h4', savings: 'M12 3a9 9 0 109 9h-9zM16 3.5A9 9 0 0120.500 8H16z', more: 'M4 7h16M4 12h16M4 17h16', plus: 'M12 5v14M5 12h14', minus: 'M5 12h14', clock: 'M12 3a9 9 0 100 18 9 9 0 000-18zM12 7v5l3 2', up: 'M12 19V5M6 11l6-6 6 6', down: 'M12 5v14M6 13l6 6 6-6', debt: 'M4 7h16v10H4zM12 10v4M8 12h.01M16 12h.01', cal: 'M4 6h16v14H4zM4 10h16M8 3v5M16 3v5' };
 Object.assign(ICON, { cart: 'M3 4h2l2.4 10.2a1 1 0 001 .8h8.4a1 1 0 001-.8L19 8H6M9.5 19.5h.01M17 19.5h.01', bag: 'M6 8h12l1 12H5zM9 8V6a3 3 0 016 0v2', bus: 'M5 4h14v12H5zM5 11h14M8 19v-3M16 19v-3M8 14h.01M16 14h.01', fuel: 'M5 20V5a1 1 0 011-1h7a1 1 0 011 1v15M4 20h11M14 9h2.5a1.5 1.5 0 011.5 1.5V16a1.5 1.5 0 003 0V8l-3-3M7.5 8h4', doc: 'M7 3h8l4 4v14H7zM15 3v4h4M10 12h6M10 16h6', heart: 'M12 20s-7-4.5-7-10a4 4 0 017-2.5A4 4 0 0119 10c0 5.5-7 10-7 10z', star: 'M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z', shirt: 'M8 4L3 7l2.5 4L8 10v10h8V10l2.5 1L21 7l-5-3a4 4 0 01-8 0z', dots: 'M5 12h.01M12 12h.01M19 12h.01', gift: 'M4 11h16v9H4zM3 8h18v3H3zM12 8v12M12 8C9 8 8 6.5 8 5.5S9 3.5 10 4c1 .5 2 2 2 4zM12 8c3 0 4-1.5 4-2.5S15 3.5 14 4c-1 .5-2 2-2 4z', edit: 'M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4', trash: 'M5 7h14M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3', headset: 'M4 14v-2a8 8 0 0116 0v2M4 14h3v5H4zM17 14h3v5h-3zM17 19c0 1.5-2 2-5 2', send: 'M4 12l16-8-6 16-3-7z', chart: 'M5 20V10M12 20V4M19 20v-7', sliders: 'M4 7h10M18 7h2M4 17h2M10 17h10M16 4v6M8 14v6', msg: 'M4 5h16v11H9l-5 4zM8 9h8M8 12h5' });
 const CATICON = { 'מזון': 'cart', 'קניות': 'bag', 'תחבורה': 'bus', 'דלק': 'fuel', 'חשבונות': 'doc', 'בריאות': 'heart', 'בילויים': 'star', 'ביגוד': 'shirt', 'בית': 'home', 'משכורת': 'income', 'מתנה': 'gift', 'עבודה מזדמנת': 'clock', 'מזומן': 'debt', 'העברה': 'up', 'עסק': 'income' };
-const av = (ic, cls = '') => `<span class="av ${cls}">${svg(ICON[ic] || ICON.dots)}</span>`;
+const gi = ic => [...String(ic)].reduce((a, c) => a + c.charCodeAt(0), 0) % 6;
+const av = (ic, cls = '') => `<span class="av ${cls} ${cls === 'pos' ? '' : 'g' + gi(ic)}">${svg(ICON[ic] || ICON.dots)}</span>`;
 const dayLabel = d => { const t = C.today(); if (d === t) return 'היום'; if (d === C.addDays(t, -1)) return 'אתמול'; const [y, m, dd] = d.split('-').map(Number); return new Date(y, m - 1, dd).toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'long' }); };
 const grouped = (list, fn) => { if (!list.length) return empty; let out = '', cur = ''; list.forEach(r => { if (r.date !== cur) { out += `${cur ? '</ul>' : ''}<h4 class="dayh">${dayLabel(r.date)}</h4><ul class="rows">`; cur = r.date; } out += fn(r); }); return out + '</ul>'; };
 const FONTS = { Heebo: 'Heebo', Assistant: 'Assistant', Rubik: 'Rubik', 'Varela Round': '"Varela Round"', 'Frank Ruhl Libre': '"Frank Ruhl Libre"' };
@@ -210,7 +211,7 @@ function applyTheme() {
   const ui = db?.profile.ui || {}, th = ui.theme || {}, s = document.documentElement.style;
   for (const [k, [, d]] of Object.entries(COLORS)) s.setProperty('--' + k, /^#[0-9a-f]{6}$/i.test(th[k]) ? th[k] : d);
   s.setProperty('--font', FONTS[th.font] || 'Heebo');
-  s.setProperty('--radius', Math.min(32, Math.max(0, Number(th.radius ?? 16))) + 'px');
+  s.setProperty('--radius', Math.min(32, Math.max(0, Number(th.radius ?? 20))) + 'px');
   document.body.dataset.buttons = ['pill', 'square', 'outline'].includes(th.buttons) ? th.buttons : '';
   document.body.dataset.density = th.density === 'compact' ? 'compact' : '';
   document.body.dataset.pattern = ['glow', 'plain', 'grid'].includes(th.background) ? th.background : 'glow';
